@@ -40,7 +40,7 @@ class IrHeizungClimate(IrHeizungEntity, ClimateEntity):
     _attr_translation_key = "thermostat"
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_preset_modes = [PRESET_AUTO, PRESET_COMFORT, PRESET_MANUAL]
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_precision = PRECISION_TENTHS
     _attr_target_temperature_step = 0.5
     _attr_supported_features = (ClimateEntityFeature.TARGET_TEMPERATURE
@@ -61,15 +61,20 @@ class IrHeizungClimate(IrHeizungEntity, ClimateEntity):
         return self.controller.max_temp
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.controller.current_temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         c = self.controller
         if c.target is not None:
             return c.target
         return c.targets.eco if c.enabled else None
+
+    # HA before 2026.11 reads the old names; newer HA prefers the native ones.
+    _attr_temperature_unit = _attr_native_temperature_unit
+    current_temperature = native_current_temperature
+    target_temperature = native_target_temperature
 
     @property
     def hvac_mode(self) -> HVACMode:
@@ -110,6 +115,6 @@ class IrHeizungClimate(IrHeizungEntity, ClimateEntity):
             await self.controller.async_start_comfort()
         elif preset_mode == PRESET_MANUAL:
             await self.controller.async_set_manual(
-                self.target_temperature or self.controller.targets.comfort)
+                self.native_target_temperature or self.controller.targets.comfort)
         else:
             await self.controller.async_end_override()
