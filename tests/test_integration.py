@@ -9,6 +9,7 @@ from homeassistant.components.climate import HVACAction, HVACMode
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -152,6 +153,43 @@ async def test_stale_sensor_switches_off(hass, frozen):
     set_room(hass, 10.5)                        # sensor is back
     await settle(hass)
     assert hass.states.get(MODE).state == "eco"
+
+
+def room_sensor_device(hass: HomeAssistant) -> str:
+    """Put sensor.room on a device with a humidity sensor, as Zigbee2MQTT does."""
+    source = MockConfigEntry(domain="mqtt")
+    source.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=source.entry_id, identifiers={("mqtt", "room")})
+    registry = er.async_get(hass)
+    registry.async_get_or_create("sensor", "mqtt", "room_t", device_id=device.id,
+                                 suggested_object_id="room")
+    return registry.async_get_or_create("sensor", "mqtt", "room_h", device_id=device.id,
+                                        suggested_object_id="room_humidity").entity_id
+
+
+async def test_steady_temperature_is_no_fault_while_the_device_reports(hass, frozen):
+    humidity = room_sensor_device(hass)
+    hass.states.async_set(humidity, "55.0")
+    await setup(hass, temperature=10.0)
+    for i in range(8):                          # 4 h, only the humidity changes
+        await advance(hass, frozen, 1800, step=300)
+        hass.states.async_set(humidity, str(55.1 + i / 10))
+    await settle(hass)
+    assert hass.states.get(MODE).state == "eco"
+
+
+async def test_device_reports_do_not_hide_a_missing_temperature(hass, frozen):
+    humidity = room_sensor_device(hass)
+    hass.states.async_set(humidity, "55.0")
+    await setup(hass, temperature=10.0)
+    hass.states.async_set(ROOM, "unavailable")
+    for i in range(8):
+        await advance(hass, frozen, 1800, step=300)
+        hass.states.async_set(humidity, str(55.1 + i / 10))
+    await settle(hass)
+    assert hass.states.get(MODE).state == "sensorfehler"
+    assert heaters_on(hass) == [False, False]
 
 
 async def test_pv_boost_heats_with_surplus_and_yields_to_the_car(hass, frozen):

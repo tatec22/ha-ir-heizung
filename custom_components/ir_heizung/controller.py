@@ -20,6 +20,7 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -130,6 +131,7 @@ class IrHeizungController:
         # Sensor tracking
         self.current_temperature: float | None = None
         self._temperature_seen: float | None = None
+        self._sensor_siblings: list[str] = []
         self._previous_reading: tuple[float, float] | None = None
         self._temperature_rate = 0.0
         self._last_pid_at: float | None = None
@@ -204,6 +206,7 @@ class IrHeizungController:
 
     @callback
     def async_start(self) -> None:
+        self._sensor_siblings = self._find_sensor_siblings()
         watched = [self.temperature_sensor, *self.heaters]
         if car := self.options.get(CONF_CAR_CHARGING):
             watched.append(car)
@@ -338,6 +341,28 @@ class IrHeizungController:
         self.current_temperature = value
         self._temperature_seen = max(seen, self._temperature_seen or seen)
 
+    def _find_sensor_siblings(self) -> list[str]:
+        """Other sensors on the room sensor's device.
+
+        MQTT entities (Zigbee2MQTT) do not write an unchanged value again, so a
+        steady room temperature looks silent although the device still reports.
+        """
+        registry = er.async_get(self.hass)
+        entry = registry.async_get(self.temperature_sensor)
+        if entry is None or entry.device_id is None:
+            return []
+        return [e.entity_id for e in er.async_entries_for_device(registry, entry.device_id)
+                if e.domain == "sensor" and e.entity_id != self.temperature_sensor]
+
+    def _note_device_alive(self) -> None:
+        if _number(self.hass.states.get(self.temperature_sensor)) is None:
+            return      # the device talks, but without a usable temperature
+        seen = [s.last_reported.timestamp()
+                for s in (self.hass.states.get(e) for e in self._sensor_siblings)
+                if _available(s)]
+        if seen:
+            self._temperature_seen = max(self._temperature_seen or 0.0, *seen)
+
     def _read(self, key: str) -> float | None:
         entity_id = self.options.get(key)
         return _number(self.hass.states.get(entity_id)) if entity_id else None
@@ -348,6 +373,7 @@ class IrHeizungController:
         o = self.options
 
         self._record_temperature(self.hass.states.get(self.temperature_sensor))
+        self._note_device_alive()
         if self._previous_reading is not None and now - self._previous_reading[1] > MAX_PID_DT * 6:
             self._temperature_rate = 0.0    # no change for half an hour: not rising
         sensor_ok = (self._temperature_seen is not None

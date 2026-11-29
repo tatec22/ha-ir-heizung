@@ -40,7 +40,7 @@ Komfort und Manuell enden von selbst, danach übernimmt wieder die Automatik. PV
 
 ## Sicherheit
 
-- **Sensor ausgefallen:** Meldet der Raumsensor zu lange nichts, schaltet das Thermostat die Heizungen aus. Gezählt wird jede Meldung, auch mit unverändertem Wert.
+- **Sensor ausgefallen:** Meldet der Raumsensor zu lange nichts, schaltet das Thermostat die Heizungen aus. Gezählt wird jede Meldung, auch mit unverändertem Wert. Weil MQTT-Geräte wie Zigbee2MQTT einen gleichen Wert nicht neu schreiben, zählen auch die anderen Sensoren desselben Geräts (etwa Luftfeuchte), solange die Temperatur einen gültigen Wert hat.
 - **Ausschalten oder Entladen** der Integration schaltet die Heizungen ebenfalls ab.
 - **Absicherung am Schalter:** Der Einschaltbefehl wird regelmäßig wiederholt (Standard alle 5 min). Hat der Schalter einen eigenen Auto-Aus-Timer, etwa 30 min, geht die Heizung damit nur aus, wenn Home Assistant ausfällt. Schaltet der Timer doch einmal ab, heizt das Thermostat sofort weiter, ohne die Mindestpause abzuwarten.
 - **Fremde Eingriffe:** Wer einen Schalter von Hand umlegt, wird beim nächsten Takt (spätestens nach 30 s) überstimmt. Die Heizungen gehören dem Thermostat.
