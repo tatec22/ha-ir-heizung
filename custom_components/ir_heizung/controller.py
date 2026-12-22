@@ -426,13 +426,15 @@ class IrHeizungController:
         An off that this thermostat did not command (the switch's own auto-off
         timer, or someone at the plug) does not count as a rest phase, so
         heating resumes at once instead of waiting for the minimum off time.
+        Likewise an on after our off command (a heater that reports late, or a
+        manual flip) does not start a new minimum on time.
         """
         states = [s for s in (self.hass.states.get(e) for e in self.heaters) if _available(s)]
         if not states:
             return False, inf
         is_on = any(s.state == STATE_ON for s in states)
         since = now - max(s.last_changed.timestamp() for s in states)
-        if not is_on and self._last_command is True:
+        if self._last_command is (not is_on):
             since = inf
         return is_on, since
 

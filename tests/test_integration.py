@@ -16,6 +16,7 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_capture_events,
     async_fire_time_changed,
+    async_mock_service,
 )
 
 from custom_components.ir_heizung.const import (
@@ -238,6 +239,36 @@ async def test_device_auto_off_does_not_cause_a_rest_phase(hass, frozen):
                                        {"entity_id": heater}, blocking=True)
     await advance(hass, frozen, 30)
     assert heaters_on(hass) == [True, True]
+
+
+async def test_heaters_that_report_off_one_by_one_stay_off(hass, frozen):
+    await setup(hass, temperature=10.0)
+    await advance(hass, frozen, 210)
+    assert heaters_on(hass) == [True, True]
+
+    off = async_mock_service(hass, "input_boolean", "turn_off")     # states follow later
+    set_room(hass, 17.0)
+    await settle(hass)
+    await advance(hass, frozen, 210)
+    assert {c.data["entity_id"] for c in off} == set(HEATERS)
+
+    on = async_mock_service(hass, "input_boolean", "turn_on")
+    for heater in HEATERS:
+        frozen.tick(timedelta(milliseconds=100))
+        hass.states.async_set(heater, "off")
+        await settle(hass)
+    await advance(hass, frozen, 60)
+    assert not on
+
+
+async def test_heater_switched_on_by_hand_goes_off_again(hass, frozen):
+    await setup(hass, temperature=17.0)
+    await advance(hass, frozen, 210)
+    await hass.services.async_call("input_boolean", "turn_on",
+                                   {"entity_id": HEATERS[0]}, blocking=True)
+    await settle(hass)
+    await advance(hass, frozen, 30)
+    assert heaters_on(hass) == [False, False]
 
 
 async def test_on_command_is_repeated(hass, frozen):
